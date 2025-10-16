@@ -1,0 +1,246 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XMind 轉 Markdown 工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+        .drop-zone-active {
+            border-color: #3b82f6;
+            background-color: #f0f9ff;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl bg-gray-800 rounded-2xl shadow-2xl p-6 md:p-8 space-y-6">
+        <!-- Header -->
+        <div class="text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-white">XMind 轉 Markdown 工具</h1>
+            <p class="text-gray-400 mt-2">輕鬆將您的 XMind 心智圖轉換為簡潔的 Markdown 格式。</p>
+            <p class="text-xs text-gray-500 mt-1">（支援新版 .xmind 檔案格式）</p>
+            <p class="text-xs text-gray-500 mt-4">由 Gemini 與 Shiyu 共同開發</p>
+        </div>
+
+        <!-- File Upload Area -->
+        <div id="drop-zone" class="border-2 border-dashed border-gray-600 rounded-xl p-8 text-center cursor-pointer transition-all duration-300 hover:border-blue-500 hover:bg-gray-700">
+            <input type="file" id="file-input" class="hidden" accept=".xmind">
+            <div class="flex flex-col items-center justify-center space-y-4">
+                <svg class="w-12 h-12 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l-3 3m3-3l3 3M6.75 18.75a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+                </svg>
+                <p class="text-gray-400"><span class="font-semibold text-blue-400">點擊此處選擇檔案</span> 或將檔案拖曳到這裡</p>
+                <p id="file-name" class="text-sm text-gray-500"></p>
+            </div>
+        </div>
+
+        <!-- Status Message -->
+        <div id="status" class="text-center text-yellow-400 min-h-[1.25rem]"></div>
+
+        <!-- Markdown Output -->
+        <div id="output-container" class="hidden">
+            <div class="flex justify-between items-center mb-2">
+                 <label for="output" class="text-lg font-semibold text-white">轉換結果</label>
+                <div class="flex space-x-2">
+                    <button id="copy-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-300 flex items-center space-x-2">
+                        <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a2.25 2.25 0 01-2.25 2.25h-1.5a2.25 2.25 0 01-2.25-2.25v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
+                        <span>複製</span>
+                    </button>
+                    <button id="download-btn" class="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-300 flex items-center space-x-2">
+                        <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                        <span>下載 .md</span>
+                    </button>
+                </div>
+            </div>
+            <pre class="w-full h-96 bg-gray-900 border border-gray-600 rounded-lg p-4 overflow-auto whitespace-pre-wrap text-gray-300"><code id="output"></code></pre>
+        </div>
+
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileNameDisplay = document.getElementById('file-name');
+        const outputContainer = document.getElementById('output-container');
+        const outputEl = document.getElementById('output');
+        const statusEl = document.getElementById('status');
+        const copyBtn = document.getElementById('copy-btn');
+        const downloadBtn = document.getElementById('download-btn');
+
+        let originalFileName = 'mindmap';
+
+        // --- Event Listeners ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // Drag and Drop
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drop-zone-active');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drop-zone-active');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drop-zone-active');
+            if (e.dataTransfer.files.length) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+        
+        // Buttons
+        copyBtn.addEventListener('click', () => {
+            const textToCopy = outputEl.innerText;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(textToCopy);
+            } else {
+                 // Fallback for older browsers
+                const textArea = document.createElement("textarea");
+                textArea.value = textToCopy;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-999999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                } catch (err) {
+                    console.error('Fallback: Oops, unable to copy', err);
+                }
+                document.body.removeChild(textArea);
+            }
+
+            const originalText = copyBtn.innerHTML;
+            copyBtn.innerHTML = '已複製!';
+            setTimeout(() => {
+                copyBtn.innerHTML = originalText;
+            }, 2000);
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            const markdownContent = outputEl.innerText;
+            const blob = new Blob([markdownContent], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${originalFileName}.md`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+
+        // --- Core Functions ---
+        function setStatus(message, type = 'info') {
+            statusEl.textContent = message;
+            statusEl.className = 'text-center min-h-[1.25rem]'; // reset
+            if (type === 'error') {
+                statusEl.classList.add('text-red-400');
+            } else if (type === 'success') {
+                statusEl.classList.add('text-green-400');
+            } else {
+                 statusEl.classList.add('text-yellow-400');
+            }
+        }
+
+        function handleFile(file) {
+            if (!file.name.endsWith('.xmind')) {
+                setStatus('錯誤：請上傳 .xmind 格式的檔案。', 'error');
+                return;
+            }
+            
+            originalFileName = file.name.replace(/\.xmind$/, '');
+            fileNameDisplay.textContent = file.name;
+            setStatus('正在讀取與解析檔案...', 'info');
+            outputContainer.classList.add('hidden');
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                JSZip.loadAsync(event.target.result)
+                    .then(zip => {
+                        const contentFile = zip.file('content.json');
+                        if (!contentFile) {
+                            setStatus('錯誤：找不到 "content.json"。這可能是一個舊版或不支援的 XMind 檔案。', 'error');
+                            throw new Error("content.json not found");
+                        }
+                        return contentFile.async('string');
+                    })
+                    .then(content => {
+                        const data = JSON.parse(content);
+                        const markdown = parseXmindJson(data);
+                        outputEl.textContent = markdown;
+                        outputContainer.classList.remove('hidden');
+                        setStatus('轉換成功！', 'success');
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        if (!statusEl.textContent.includes('錯誤')) {
+                           setStatus('錯誤：解析檔案時發生問題。', 'error');
+                        }
+                    });
+            };
+            reader.onerror = function() {
+                 setStatus('錯誤：無法讀取檔案。', 'error');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function parseXmindJson(data) {
+            // An XMind file can have multiple sheets. We'll parse the first one.
+            if (!data || !Array.isArray(data) || data.length === 0) {
+                return '# 錯誤：找不到任何內容。';
+            }
+            const sheet = data[0];
+            const rootTopic = sheet.rootTopic;
+            
+            if (!rootTopic) {
+                return '# 錯誤：找不到根主題。';
+            }
+            
+            return parseTopic(rootTopic, 0).join('\n');
+        }
+
+        function parseTopic(topicData, level) {
+            let result = [];
+            let prefix = '';
+
+            if (level === 0) {
+                prefix = '# ';
+            } else {
+                // Use 2 spaces for indentation per level
+                const indent = '  '.repeat(level - 1);
+                prefix = `${indent}- `;
+            }
+
+            result.push(`${prefix}${topicData.title || ''}`);
+
+            // Recursively parse children
+            const children = topicData.children?.attached;
+            if (children && children.length > 0) {
+                children.forEach(child => {
+                    result = result.concat(parseTopic(child, level + 1));
+                });
+            }
+            
+            return result;
+        }
+
+    </script>
+
+</body>
+</html>
